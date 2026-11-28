@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Happy Hour - Tra voucher quà game gotit</title>
+<link rel="stylesheet" href="assets/style.css?v=5256ecb">
+<style>
+  .hero { display: grid; gap: 14px; }
+  .team-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .team-bar .amount { margin-left: auto; font-weight: 700; color: var(--ok); }
+  .tools { display: grid; gap: 12px; margin: 22px 0 6px; }
+  .tools input { width: 100%; padding: 12px 14px; }
+  .section-title { display: flex; align-items: baseline; gap: 8px; margin: 22px 0 10px; font-weight: 700; }
+  .section-title span { color: var(--muted); font-weight: 400; font-size: .9rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 12px; }
+  .tile { display: grid; justify-items: center; gap: 6px; text-align: center; background: var(--surface);
+    border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 8px 12px; min-height: 150px; }
+  .tile:hover { border-color: var(--accent); }
+  .logo { width: 54px; height: 54px; border-radius: 14px; display: grid; place-items: center;
+    font-weight: 800; font-size: 1.05rem; letter-spacing: .02em; color: #fff; }
+  .tile .name { font-weight: 600; font-size: .88rem; line-height: 1.25; display: -webkit-box;
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .tile .got { font-weight: 700; color: var(--ok); font-size: .92rem; }
+  .tile.cannot .got { color: var(--warn); font-weight: 600; font-size: .8rem; }
+  .tag { font-size: .72rem; border-radius: 999px; padding: 2px 8px; }
+  .tag.fixed { background: var(--amber-soft); color: var(--amber); }
+  .tag.flex { background: var(--ok-soft); color: var(--ok); }
+  .tag.unknown { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+  dialog { border: 0; border-radius: 18px; padding: 0; width: min(460px, calc(100vw - 32px));
+    background: var(--surface); color: var(--text); }
+  dialog::backdrop { background: rgb(0 0 0 / .45); }
+  .detail { padding: 22px; display: grid; gap: 14px; }
+  .detail header { display: flex; gap: 14px; align-items: center; }
+  .detail h3 { margin: 0; font-size: 1.2rem; }
+  .big { font-size: 1.9rem; font-weight: 800; color: var(--ok); line-height: 1.1; }
+  .denoms { display: flex; flex-wrap: wrap; gap: 6px; }
+  .denom { border: 1px solid var(--line); border-radius: 8px; padding: 3px 9px; font-size: .85rem; }
+  .denom.used { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); font-weight: 700; }
+  .lost { color: var(--warn); font-weight: 600; }
+  .step-box { background: var(--accent-soft); color: var(--accent-text); border-radius: 12px; padding: 12px 14px; font-size: .92rem; }
+  .pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; }
+  .prow { display: flex; align-items: center; gap: 8px; }
+  .prow .denom { min-width: 52px; text-align: center; }
+  .pbtn { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); font-weight: 700; }
+  .pbtn:disabled { opacity: .35; cursor: default; }
+  .pn { min-width: 18px; text-align: center; }
+  .linkbtn { border: 0; background: none; color: var(--accent); padding: 0; font: inherit; text-decoration: underline; margin-top: 6px; }
+  .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+  .empty { color: var(--muted); padding: 20px 0; }
+</style>
+</head>
+<body>
+<main>
+  <nav id="nav" aria-label="Các trang"></nav>
+  <h1 id="title">Happy Hour - Tra voucher quà game gotit</h1>
+  <p class="sub">Chọn team, rồi bấm vào một brand để xem bạn thực nhận bao nhiêu với mệnh giá của brand đó.</p>
+  <div id="error" class="notice error" hidden></div>
+
+  <section class="card hero">
+    <h2>Bạn ở team nào?</h2>
+    <div class="team-bar"><div id="teams" class="chips"></div><div id="amount" class="amount"></div></div>
+  </section>
+
+  <div class="tools">
+    <input id="search" type="search" placeholder="Tìm brand, ví dụ: phuc long" aria-label="Tìm brand" autocomplete="off">
+    <div id="filters" class="chips" role="group" aria-label="Lọc brand"></div>
+  </div>
+
+  <div id="list"></div>
+
+  <footer>
+    <p style="margin:0 0 4px">Mệnh giá lấy từ điều khoản trên
+      <a href="https://www.gotit.vn/brands/all" target="_blank" rel="noopener">gotit.vn</a>;
+      brand ghi "Chưa rõ" là Got It không công bố, BTC kiểm tra khi tách voucher.</p>
+    <p style="margin:0"><span id="sync"></span>"Hay được chọn" tham khảo theo các đợt Happy Hour trước.</p>
+  </footer>
+</main>
+
+<dialog id="detail" aria-labelledby="d-name"><div class="detail" id="detail-body"></div></dialog>
+
+<script type="module">
+import { fmt, perMember, quote, voucherLabel, parseBrands, parseCsv, eventFromParams } from './lib/voucher.js';
+import { renderNav } from './lib/nav.js';
+renderNav('lookup');
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
+const kind = (b) => (b.type === 'fixed' ? 'fixed' : b.checked ? 'flex' : 'unknown');
+const KIND = { fixed: 'Mệnh giá cố định', flex: 'Bội số 1.000 đ', unknown: 'Chưa rõ mệnh giá' };
+const FILTERS = [['popular', 'Hay được chọn'], ['all', 'Tất cả'], ['fixed', 'Mệnh giá cố định'], ['unknown', 'Chưa rõ mệnh giá']];
+const state = { team: null, q: '', filter: 'popular', combo: null };
+
+// Initials and a stable color per brand, instead of copying brand logos.
+const initials = (name) => {
+  const words = name.replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter(Boolean);
+  return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || '?').slice(0, 2)).toUpperCase();
+};
+const hue = (name) => [...name].reduce((h, c) => (h * 31 + c.codePointAt(0)) % 360, 7);
+const logo = (b, size = '') => `<div class="logo" style="background:hsl(${hue(b.name)} 55% 45%);${size}">${esc(initials(b.name))}</div>`;
+
+async function get(path, as = 'json') {
+  const r = await fetch(path + (path.includes('?') ? '&' : '?') + 't=' + Date.now());
+  if (!r.ok) throw new Error(`Không đọc được ${path} (${r.status})`);
+  return as === 'json' ? r.json() : r.text();
+}
+
+let ctx;
+async function load() {
+  const params = new URLSearchParams(location.search);
+  let event = eventFromParams(params);
+  if (!event) {
+    const id = params.get('event') || (await get('events/index.json')).current;
+    event = await get(`events/${id}/event.json`);
+  }
+  const [brands, popular, sync] = await Promise.all([
+    get('brands.csv', 'text').then(parseBrands),
+    get('data/popular.csv', 'text').then(parseCsv).catch(() => []),
+    get('data/sync.json').catch(() => ({})),
+  ]);
+  const picks = new Map(popular.map((r) => [r.brand, Number(r.picks) || 0]));
+  ctx = { event, brands, picks, key: 'voucher-team-' + event.title };
+  // The event's own name, as typed on the setup page, so two events' links are never confused.
+  $('title').textContent = document.title = event.title;
+  $('sync').textContent = sync.brands ? `Danh sách brand đồng bộ với Got It ngày ${sync.brands.split('-').reverse().join('/')}. ` : '';
+  const saved = store.get(ctx.key);
+  if (event.teams.some((t) => t.name === saved)) state.team = saved;
+  else if (event.teams.length === 1) state.team = event.teams[0].name;
+  render();
+}
+
+const team = () => ctx.event.teams.find((t) => t.name === state.team);
+const amount = () => (team() ? perMember(team()) : null);
+
+function renderTeams() {
+  $('teams').innerHTML = ctx.event.teams.map((t) =>
+    `<button class="chip" data-team="${esc(t.name)}" aria-pressed="${state.team === t.name}">${esc(t.name)}</button>`).join('');
+  $('teams').querySelectorAll('.chip').forEach((b) => b.onclick = () => {
+    state.team = b.dataset.team; store.set(ctx.key, state.team); render();
+  });
+  $('amount').textContent = team() ? `Mỗi bạn ${fmt(amount())}` : 'Chọn team để xem số tiền';
+}
+
+function renderFilters() {
+  $('filters').innerHTML = FILTERS.map(([k, label]) =>
+    `<button class="chip" data-f="${k}" aria-pressed="${state.filter === k}">${label}</button>`).join('');
+  $('filters').querySelectorAll('.chip').forEach((b) => b.onclick = () => { state.filter = b.dataset.f; renderList(); renderFilters(); });
+}
+
+function tile(b) {
+  const a = amount();
+  let line = `<span class="tag ${kind(b)}">${KIND[kind(b)]}</span>`;
+  let cls = '';
+  if (a != null) {
+    const q = quote(a, b);
+    if (q.received === 0) { cls = ' cannot'; line = `<div class="got">Chưa đủ ${b.denominations[0] / 1000}k</div>`; }
+    else line = `<div class="got">${fmt(q.received)}</div><span class="tag ${kind(b)}">${KIND[kind(b)]}</span>`;
+  }
+  const n = ctx.picks.get(b.name);
+  return `<button class="tile${cls}" data-brand="${esc(b.name)}">${logo(b)}<div class="name">${esc(b.name)}</div>${line}`
+    + `${n && state.filter === 'popular' && !state.q.trim() ? `<span class="muted" style="font-size:.75rem">${n} lượt chọn</span>` : ''}</button>`;
+}
+
+function renderList() {
+  const q = fold(state.q.trim());
+  const match = (b) => !q || fold(b.name).includes(q);
+  const picks = (b) => ctx.picks.get(b.name) || 0;
+  const section = (title, hint, items) => items.length
+    ? `<div class="section-title">${title} <span>${items.length} · ${hint}</span></div><div class="grid">${items.map(tile).join('')}</div>` : '';
+  if (!q && state.filter === 'popular') {
+    const top = ctx.brands.filter((b) => picks(b) > 0).sort((a, b) => picks(b) - picks(a));
+    $('list').innerHTML = section('Hay được chọn', 'xếp theo số lượt chọn ở các đợt trước', top)
+      + `<p class="empty">Gõ tên để tìm trong ${ctx.brands.length} brand của Got It, hoặc chọn "Tất cả".</p>`;
+  } else {
+    const pass = { popular: () => true, all: () => true, fixed: (b) => kind(b) === 'fixed', unknown: (b) => kind(b) === 'unknown' }[state.filter];
+    // A search looks through every brand, whatever the filter.
+    const list = ctx.brands.filter((b) => match(b) && (q || pass(b)));
+    $('list').innerHTML = list.length
+      ? section('Đã kiểm tra mệnh giá', 'số tiền tính đúng theo mệnh giá', list.filter((b) => kind(b) !== 'unknown'))
+        + section('Chưa rõ mệnh giá', 'tính theo bội số 1.000 đ, BTC kiểm tra khi tách', list.filter((b) => kind(b) === 'unknown'))
+      : '<p class="empty">Không tìm thấy brand nào.</p>';
+  }
+  $('list').querySelectorAll('.tile').forEach((el) => el.onclick = () => openDetail(ctx.brands.find((b) => b.name === el.dataset.brand)));
+}
+
+// The detail view. For a fixed-denomination brand the member picks the vouchers themselves
+// (3×20k instead of 50k + 10k, say); the fewest-vouchers split is only the starting point.
+function openDetail(b) {
+  state.detail = b;
+  state.combo = null;
+  const a = amount();
+  if (b.type === 'fixed' && a != null) {
+    state.combo = new Map();
+    quote(a, b).vouchers.forEach((v) => state.combo.set(v, (state.combo.get(v) || 0) + 1));
+  }
+  renderDetail();
+  $('detail').showModal();
+}
+
+const comboTotal = () => [...state.combo].reduce((s, [v, n]) => s + v * n, 0);
+const comboLabel = () => voucherLabel([...state.combo].flatMap(([v, n]) => Array(n).fill(v)).sort((x, y) => y - x));
+
+function renderDetail() {
+  const b = state.detail;
+  const a = amount();
+  const k = (d) => (d >= 1000 ? d / 1000 + 'k' : String(d));
+  let result = '<div class="muted">Chọn team ở đầu trang để xem số tiền bạn nhận.</div>';
+  let picker = '';
+  let step = '';
+  if (a != null && b.type === 'fixed') {
+    if (b.denominations[0] > a) {
+      result = `<div class="lost">Số tiền mỗi bạn (${fmt(a)}) chưa đủ mệnh giá nhỏ nhất ${k(b.denominations[0])}. Hãy chọn brand khác.</div>`;
+    } else {
+      const total = comboTotal();
+      const left = a - total;
+      result = `<div><div class="muted">Bạn nhận (${esc(team().name)}, mỗi bạn ${fmt(a)})</div><div class="big">${fmt(total)}</div>
+        <div class="muted">${total ? esc(comboLabel()) : 'Chưa chọn voucher nào'}</div>
+        ${left >= 1000 ? `<div class="lost">Còn ${fmt(left)} chưa dùng sẽ mất</div>` : left ? `<div class="muted">Mất phần lẻ ${fmt(left)}</div>` : ''}</div>`;
+      picker = `<div><div class="muted" style="margin-bottom:6px">Tự chọn mệnh giá (tổng không quá ${fmt(a)})</div>
+        <div class="pick">${b.denominations.filter((d) => d <= a).map((d) => {
+          const n = state.combo.get(d) || 0;
+          return `<div class="prow"><span class="denom${n ? ' used' : ''}">${k(d)}</span>
+            <button class="pbtn" data-d="${d}" data-s="-1" aria-label="Bớt một voucher ${k(d)}" ${n ? '' : 'disabled'}>−</button>
+            <b class="pn">${n}</b>
+            <button class="pbtn" data-d="${d}" data-s="1" aria-label="Thêm một voucher ${k(d)}" ${d <= left ? '' : 'disabled'}>+</button></div>`;
+        }).join('')}</div>
+        <button class="linkbtn" id="d-best">Dùng gợi ý ít voucher nhất</button></div>`;
+      if (total) step = `<div class="step-box">Chọn brand này: quay lại sheet BTC gửi, tìm dòng tên bạn, chọn <b>${esc(b.name)}</b> ở cột Brand
+        và ghi <b>${esc(comboLabel())}</b> ở cột Mệnh giá. <button class="linkbtn" id="d-copy">Sao chép "${esc(comboLabel())}"</button></div>`;
+    }
+  } else if (a != null) {
+    const q = quote(a, b);
+    result = `<div><div class="muted">Bạn nhận (${esc(team().name)}, mỗi bạn ${fmt(a)})</div><div class="big">${fmt(q.received)}</div>
+      ${q.lost ? `<div class="muted">Mất phần lẻ ${fmt(q.lost)}</div>` : ''}</div>`;
+    step = `<div class="step-box">Chọn brand này: quay lại sheet BTC gửi, tìm dòng tên bạn và chọn <b>${esc(b.name)}</b> ở cột Brand.</div>`;
+  }
+  const rule = b.type === 'fixed'
+    ? (a == null ? `<div><div class="muted">Mệnh giá cho phép</div><div class="denoms">${b.denominations.map((d) => `<span class="denom">${k(d)}</span>`).join('')}</div></div>` : '')
+    : `<div class="muted">${kind(b) === 'flex' ? 'Đổi theo bội số 1.000 đ: số tiền làm tròn xuống hàng nghìn (đã kiểm tra khi tách).'
+        : 'Got It không công bố mệnh giá. Số trên tính theo bội số 1.000 đ (làm tròn xuống hàng nghìn); BTC sẽ kiểm tra khi tách và báo bạn nếu khác.'}</div>`;
+  const note = b.note && b.note !== 'Theo điều khoản Got It' ? `<div class="muted">${esc(b.note)}</div>` : '';
+  $('detail-body').innerHTML = `
+    <header>${logo(b, 'width:64px;height:64px;font-size:1.2rem')}<div><h3 id="d-name">${esc(b.name)}</h3>
+      <span class="tag ${kind(b)}">${KIND[kind(b)]}</span></div></header>
+    ${result}${picker}${rule}${note}${step}
+    <div class="row">${b.source ? `<a class="btn" href="${esc(b.source)}" target="_blank" rel="noopener">Điều khoản trên Got It ↗</a>` : ''}
+      <button class="btn primary" id="d-close">Đóng</button></div>`;
+  $('d-close').onclick = () => $('detail').close();
+  $('detail-body').querySelectorAll('.pbtn').forEach((el) => el.onclick = () => {
+    const d = Number(el.dataset.d);
+    state.combo.set(d, Math.max(0, (state.combo.get(d) || 0) + Number(el.dataset.s)));
+    renderDetail();
+  });
+  if ($('d-best')) $('d-best').onclick = () => openDetail(b);
+  if ($('d-copy')) $('d-copy').onclick = async (e) => {
+    try { await navigator.clipboard.writeText(comboLabel()); e.target.textContent = 'Đã chép'; } catch { e.target.textContent = comboLabel(); }
+  };
+}
+$('detail').addEventListener('click', (e) => { if (e.target === $('detail')) $('detail').close(); });
+
+function render() { renderTeams(); renderFilters(); renderList(); }
+$('search').addEventListener('input', () => { state.q = $('search').value; renderList(); });
+
+load().catch((e) => { $('error').textContent = e.message; $('error').hidden = false; });
+</script>
+</body>
+</html>

@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tạo đợt voucher</title>
+<link rel="stylesheet" href="assets/style.css?v=5256ecb">
+<style>
+  label { display: block; font-weight: 600; margin: 0 0 6px; }
+  .field { margin-bottom: 16px; }
+  .field input, .field textarea { width: 100%; }
+  textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; min-height: 180px; }
+  .hint { color: var(--muted); font-size: .85rem; margin: 6px 0 0; }
+  .teams { display: grid; gap: 0; }
+  .trow { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+  .trow.head { border-top: 0; color: var(--muted); font-size: .82rem; padding-top: 0; }
+  .trow select, .trow input { width: 100%; }
+  .per { font-weight: 700; color: var(--ok); }
+  .per.off { color: var(--muted); font-weight: 400; }
+  .err { color: var(--warn); font-size: .88rem; margin: 10px 0 0; }
+  .out { display: grid; gap: 10px; }
+  .linkrow { display: flex; gap: 8px; }
+  .linkrow input { flex: 1; min-width: 0; font-size: .85rem; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  @media (max-width: 560px) {
+    .trow { grid-template-columns: 1fr 1fr; }
+    .trow > span:first-child { grid-column: 1 / -1; }
+    .trow.head { display: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <nav id="nav" aria-label="Các trang"></nav>
+  <h1>Tạo đợt voucher</h1>
+  <p class="sub">Dán danh sách team, nhập tiền thưởng cho từng team, rồi bấm Tạo: bạn có link trang tra cứu và file sheet có sẵn tên member.</p>
+  <div class="notice info">Mọi thứ bạn dán chỉ được xử lý trong trình duyệt này, không gửi đi đâu.
+    Link tra cứu chỉ chứa tên đợt, tên team, tiền thưởng và số người, không có tên ai.</div>
+  <div id="error" class="notice error" hidden></div>
+
+  <section class="card">
+    <div class="field">
+      <label for="title">Tên đợt</label>
+      <input id="title" placeholder="Happy Hour #38">
+    </div>
+    <div class="field">
+      <label for="roster">Danh sách team</label>
+      <textarea id="roster" placeholder="Team 1 (12)&#10;1) Tên member&#10;2) Tên member&#10;...&#10;Team 2 (12)&#10;1) Tên member"></textarea>
+      <p class="hint">Dán nguyên tin nhắn danh sách team. Mỗi team bắt đầu bằng dòng "Team …", member mỗi người một dòng.</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Tiền thưởng của từng team</h2>
+    <p class="hint" style="margin:-6px 0 10px">Để trống tiền thưởng nếu team đó không nhận quà.</p>
+    <div id="teams" class="teams"><p class="muted">Dán danh sách team ở trên, các team sẽ hiện ở đây.</p></div>
+  </section>
+
+  <div class="actions">
+    <button id="create" class="btn primary">Tạo link và file sheet</button>
+    <span id="create-err" class="err" hidden></span>
+  </div>
+
+  <section id="out" class="card out" hidden style="margin-top:16px">
+    <h2>Xong</h2>
+    <div>
+      <label for="link">Link trang tra cứu (đã ghi sẵn ở đầu sheet)</label>
+      <div class="linkrow"><input id="link" readonly><button id="copy" class="btn">Sao chép</button>
+        <a id="open" class="btn" target="_blank" rel="noopener">Mở ↗</a></div>
+    </div>
+    <p class="muted" id="file-msg"></p>
+  </section>
+
+  <footer>Có người chọn "Không nhận" sau khi đã gửi? Sheet tự tính lại số tiền mỗi người.
+    Muốn trang tra cứu khớp, quay lại đây, giảm số người của team đó rồi tạo link mới.</footer>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script type="module">
+import { fmt, parseBrands, parseRoster, eventToParams } from './lib/voucher.js';
+import { renderNav } from './lib/nav.js';
+renderNav('setup');
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
+const NO_GIFT = 'Không nhận';
+let teams = [];          // [{ name, members, prize, count }]; prize 0 = the team gets no gift
+
+const money = (s) => Number(String(s).replace(/\D/g, '')) || 0;
+
+function parse() {
+  const old = new Map(teams.map((t) => [t.name, t]));
+  teams = parseRoster($('roster').value).map((t) => ({ ...t, prize: old.get(t.name)?.prize || 0, count: t.members.length }));
+  renderTeams();
+}
+
+function renderTeams() {
+  if (!teams.length) { $('teams').innerHTML = '<p class="muted">Dán danh sách team ở trên, các team sẽ hiện ở đây.</p>'; return; }
+  const per = (t) => (t.prize ? fmt(Math.floor(t.prize / t.count)) : 'Không nhận quà');
+  $('teams').innerHTML = `<div class="trow head"><span>Team</span><span>Tiền thưởng</span><span>Mỗi người</span></div>`
+    + teams.map((t, i) => `<div class="trow" data-i="${i}">
+      <span><b>${esc(t.name)}</b> <span class="muted">(${t.count} người)</span></span>
+      <input inputmode="numeric" aria-label="Tiền thưởng của ${esc(t.name)}" value="${t.prize ? t.prize.toLocaleString('vi-VN') : ''}" placeholder="Để trống: không nhận quà">
+      <span class="per ${t.prize ? '' : 'off'}">${per(t)}</span>
+    </div>`).join('');
+  $('teams').querySelectorAll('.trow[data-i]').forEach((row) => {
+    const t = teams[row.dataset.i];
+    const input = row.querySelector('input');
+    input.oninput = () => {
+      t.prize = money(input.value);
+      row.querySelector('.per').textContent = per(t);
+      row.querySelector('.per').className = 'per' + (t.prize ? '' : ' off');
+    };
+    input.onchange = () => { input.value = t.prize ? t.prize.toLocaleString('vi-VN') : ''; };
+  });
+}
+
+function showError(msg) { $('create-err').textContent = msg; $('create-err').hidden = !msg; }
+
+// Same layout as the sheet used for Happy Hour #37: two columns per team, brand dropdown, formulas.
+async function buildSheet(title, picked, brandNames, link) {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Chọn voucher');
+  const bl = wb.addWorksheet('Brands');
+  const F = 'Arial';
+  const list = [...brandNames, NO_GIFT];
+  bl.getCell('A1').value = 'Brand'; bl.getCell('A1').font = { name: F, bold: true };
+  list.forEach((b, i) => { bl.getCell(i + 2, 1).value = b; bl.getCell(i + 2, 1).font = { name: F }; });
+  bl.getCell('C1').value = 'Danh sách cho ô thả xuống ở sheet "Chọn voucher".';
+  bl.getCell('C1').font = { name: F, italic: true, color: { argb: 'FF666666' } };
+  bl.getColumn(1).width = 30;
+  const lastBrand = list.length + 1;
+
+  const thin = { style: 'thin', color: { argb: 'FF999999' } };
+  const box = { top: thin, left: thin, bottom: thin, right: thin };
+  const fill = (argb) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+  const moneyFmt = '#,##0" đ"';
+
+  ws.getCell('B1').value = `${title.toUpperCase()}: CHỌN VOUCHER QUÀ GAME`;
+  ws.getCell('B1').font = { name: F, bold: true, size: 16, color: { argb: 'FFBF9000' } };
+  ws.getCell('B2').value = { text: '1. Xem số tiền bạn nhận với từng brand tại trang tra cứu (bấm vào đây)', hyperlink: link };
+  ws.getCell('B2').font = { name: F, color: { argb: 'FF1155CC' }, underline: true };
+  ws.getCell('B3').value = '2. Chọn brand ở ô vàng cạnh tên bạn (danh sách thả xuống, gõ để lọc). Không muốn nhận quà thì chọn "Không nhận".';
+  ws.getCell('B3').font = { name: F };
+  ws.getCell('B4').value = '3. Brand có mệnh giá cố định (Shopee, thẻ cào, Grab...): ghi mệnh giá bạn muốn ở cột Mệnh giá, ví dụ 3×20k. Để trống thì BTC chọn cách ít voucher nhất.';
+  ws.getCell('B4').font = { name: F };
+
+  const first = 8;
+  const maxN = Math.max(...picked.map((t) => t.members.length));
+  picked.forEach((t, k) => {
+    const c = 2 + k * 4;          // Tên, Brand, Mệnh giá, then a narrow spacer column
+    const n = ws.getColumn(c).letter, b = ws.getColumn(c + 1).letter;
+    const end = first + t.members.length - 1;
+    const rn = `${n}${first}:${n}${end}`, rb = `${b}${first}:${b}${end}`;
+    const head = (r, col, value) => {
+      const cell = ws.getCell(r, col);
+      cell.value = value; cell.border = box; cell.alignment = { horizontal: 'center' };
+      cell.fill = fill(r === 7 ? 'FF45818E' : 'FF0C343D'); cell.font = { name: F, bold: true, color: { argb: 'FFFFFFFF' } };
+      return cell;
+    };
+    head(5, c, t.name);
+    head(5, c + 1, t.prize).numFmt = moneyFmt;
+    head(5, c + 2, '');
+    head(6, c, 'Mỗi bạn');
+    head(6, c + 1, { formula: `IFERROR(ROUNDDOWN(${b}5/(COUNTA(${rn})-COUNTIF(${rb},"${NO_GIFT}")),0),0)` }).numFmt = moneyFmt;
+    head(6, c + 2, '');
+    head(7, c, 'Tên'); head(7, c + 1, 'Brand'); head(7, c + 2, 'Mệnh giá (nếu cần)');
+    t.members.forEach((m, i) => {
+      const r = first + i;
+      const nc = ws.getCell(r, c); nc.value = m; nc.font = { name: F }; nc.border = box;
+      const bc = ws.getCell(r, c + 1); bc.fill = fill('FFFFF2CC'); bc.border = box; bc.font = { name: F };
+      bc.dataValidation = { type: 'list', allowBlank: true, formulae: [`Brands!$A$2:$A$${lastBrand}`],
+        showErrorMessage: true, errorTitle: 'Brand không có trong danh sách', error: 'Hãy chọn brand trong danh sách thả xuống.' };
+      const dc = ws.getCell(r, c + 2); dc.border = box; dc.font = { name: F };
+    });
+    const sr = first + maxN + 1;
+    ws.getCell(sr, c).value = 'Đã chọn'; ws.getCell(sr, c).font = { name: F, bold: true };
+    ws.getCell(sr, c + 1).value = { formula: `COUNTA(${rb})&"/"&COUNTA(${rn})` }; ws.getCell(sr, c + 1).font = { name: F, bold: true };
+    ws.getColumn(c).width = 26; ws.getColumn(c + 1).width = 24; ws.getColumn(c + 2).width = 18; ws.getColumn(c + 3).width = 3;
+  });
+  ws.getColumn(1).width = 2;
+  ws.views = [{ state: 'frozen', ySplit: 7 }];
+  return wb.xlsx.writeBuffer();
+}
+
+$('roster').addEventListener('input', parse);
+$('title').value = store.get('voucher-last-title') || '';
+
+$('create').onclick = async () => {
+  showError('');
+  const title = $('title').value.trim();
+  const picked = teams.filter((t) => t.prize > 0);
+  if (!title) return showError('Nhập tên đợt trước.');
+  if (!teams.length) return showError('Dán danh sách team trước.');
+  if (!picked.length) return showError('Nhập tiền thưởng cho ít nhất một team.');
+  if (typeof ExcelJS === 'undefined') return showError('Không tải được thư viện tạo file Excel. Kiểm tra mạng rồi tải lại trang.');
+  store.set('voucher-last-title', title);
+  try {
+    lastEvent = { title, teams: picked.map((t) => ({ name: t.name, prize: t.prize, receivers: t.count })) };
+    const link = lookupLink();
+    $('link').value = link; $('open').href = link;
+    const brands = parseBrands(await (await fetch('brands.csv?t=' + Date.now())).text()).map((b) => b.name);
+    const buf = await buildSheet(title, picked, brands, link);
+    const file = `${title.replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_|_$/g, '')}_chon_voucher.xlsx`;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = file; a.click();
+    $('file-msg').textContent = `Đã tải về ${file}: ${picked.length} team, ${picked.reduce((s, t) => s + t.count, 0)} người, ${brands.length} brand trong danh sách.`;
+    $('out').hidden = false;
+    $('out').scrollIntoView({ behavior: 'smooth' });
+  } catch (e) {
+    $('error').textContent = 'Không tạo được: ' + e.message; $('error').hidden = false;
+  }
+};
+// The lookup link of the event just created; it is also written at the top of the sheet.
+let lastEvent = null;
+const lookupLink = () => new URL('./?' + eventToParams(lastEvent).toString(), location.href).href;
+
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('link').value); $('copy').textContent = 'Đã chép'; }
+  catch { $('link').select(); $('copy').textContent = 'Bấm Cmd/Ctrl+C'; }
+  setTimeout(() => { $('copy').textContent = 'Sao chép'; }, 1500);
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+name: Đồng bộ brand từ Got It
+
+on:
+  # The "Run workflow" button on the Actions tab.
+  workflow_dispatch:
+  # And once a month: the 1st, 08:00 Vietnam time.
+  schedule:
+    - cron: '0 1 1 * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-brands
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Lấy danh sách brand từ gotit.vn
+        run: node scripts/sync-gotit.js "$RUNNER_TEMP/gotit-brands.json"
+
+      - name: Gộp vào brands.csv
+        run: |
+          node scripts/merge-brands.js "$RUNNER_TEMP/gotit-brands.json" | tee "$RUNNER_TEMP/report.txt"
+          { echo '```'; cat "$RUNNER_TEMP/report.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Lưu thay đổi
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add brands.csv data/sync.json
+          if git diff --cached --quiet; then
+            echo "Không có thay đổi." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git commit -m "Sync brands from Got It"
+          git push

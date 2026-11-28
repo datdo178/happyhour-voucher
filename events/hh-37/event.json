@@ -1,0 +1,11 @@
+{
+  "title": "Happy Hour #37",
+  "open": true,
+  "draft": false,
+  "deadline": "",
+  "teams": [
+    { "name": "Team 1", "prize": 600000, "receivers": 12 },
+    { "name": "Team 2", "prize": 800000, "receivers": 12 },
+    { "name": "Team 4", "prize": 900000, "receivers": 12 }
+  ]
+}
