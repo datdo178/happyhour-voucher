@@ -54,12 +54,19 @@
 <main>
   <nav id="nav" aria-label="Các trang"></nav>
   <h1 id="title">Happy Hour - Tra voucher quà game gotit</h1>
-  <p class="sub">Chọn team, rồi bấm vào một brand để xem bạn thực nhận bao nhiêu với mệnh giá của brand đó.</p>
+  <p class="sub">Bấm vào một brand để xem bạn thực nhận bao nhiêu với mệnh giá của brand đó.</p>
   <div id="error" class="notice error" hidden></div>
 
   <section class="card hero">
-    <h2>Bạn ở team nào?</h2>
-    <div class="team-bar"><div id="teams" class="chips"></div><div id="amount" class="amount"></div></div>
+    <div id="by-team" hidden>
+      <h2>Bạn ở team nào?</h2>
+      <div class="team-bar"><div id="teams" class="chips"></div><div id="amount" class="amount"></div></div>
+    </div>
+    <div id="by-amount" hidden>
+      <h2><label for="manual">Số tiền mỗi bạn nhận</label></h2>
+      <input id="manual" inputmode="numeric" placeholder="Ví dụ: 66.666" autocomplete="off" style="width:min(260px,100%)">
+      <p class="muted" style="margin:8px 0 0">Mở link ở đầu sheet BTC gửi để thấy đúng số tiền của đợt bạn.</p>
+    </div>
   </section>
 
   <div class="tools">
@@ -113,31 +120,38 @@ async function get(path, as = 'json') {
 let ctx;
 async function load() {
   const params = new URLSearchParams(location.search);
-  let event = eventFromParams(params);
-  if (!event) {
-    const id = params.get('event') || (await get('events/index.json')).current;
-    event = await get(`events/${id}/event.json`);
-  }
+  // The event travels in the link at the top of the organizers' sheet; the bare address has none,
+  // so the reader types the amount instead. No event is stored in the repo.
+  const event = eventFromParams(params);
   const [brands, popular, sync] = await Promise.all([
     get('brands.csv', 'text').then(parseBrands),
     get('data/popular.csv', 'text').then(parseCsv).catch(() => []),
     get('data/sync.json').catch(() => ({})),
   ]);
   const picks = new Map(popular.map((r) => [r.brand, Number(r.picks) || 0]));
-  ctx = { event, brands, picks, key: 'voucher-team-' + event.title };
-  // The event's own name, as typed on the setup page, so two events' links are never confused.
-  $('title').textContent = document.title = event.title;
+  ctx = { event, brands, picks, key: event ? 'voucher-team-' + event.title : '' };
   $('sync').textContent = sync.brands ? `Danh sách brand đồng bộ với Got It ngày ${sync.brands.split('-').reverse().join('/')}. ` : '';
-  const saved = store.get(ctx.key);
-  if (event.teams.some((t) => t.name === saved)) state.team = saved;
-  else if (event.teams.length === 1) state.team = event.teams[0].name;
+  if (event) {
+    // The event's own name, as typed on the setup page, so two events' links are never confused.
+    $('title').textContent = document.title = event.title;
+    $('by-team').hidden = false;
+    const saved = store.get(ctx.key);
+    if (event.teams.some((t) => t.name === saved)) state.team = saved;
+    else if (event.teams.length === 1) state.team = event.teams[0].name;
+  } else {
+    $('by-amount').hidden = false;
+    $('manual').oninput = () => { state.manual = Number($('manual').value.replace(/\D/g, '')) || 0; renderList(); };
+    $('manual').onchange = () => { $('manual').value = state.manual ? state.manual.toLocaleString('vi-VN') : ''; };
+  }
   render();
 }
 
-const team = () => ctx.event.teams.find((t) => t.name === state.team);
-const amount = () => (team() ? perMember(team()) : null);
+const team = () => ctx.event?.teams.find((t) => t.name === state.team);
+const amount = () => (ctx.event ? (team() ? perMember(team()) : null) : (state.manual || null));
+const whose = () => (team() ? `${esc(team().name)}, ` : '');
 
 function renderTeams() {
+  if (!ctx.event) return;
   $('teams').innerHTML = ctx.event.teams.map((t) =>
     `<button class="chip" data-team="${esc(t.name)}" aria-pressed="${state.team === t.name}">${esc(t.name)}</button>`).join('');
   $('teams').querySelectorAll('.chip').forEach((b) => b.onclick = () => {
@@ -209,7 +223,7 @@ function renderDetail() {
   const b = state.detail;
   const a = amount();
   const k = (d) => (d >= 1000 ? d / 1000 + 'k' : String(d));
-  let result = '<div class="muted">Chọn team ở đầu trang để xem số tiền bạn nhận.</div>';
+  let result = `<div class="muted">${ctx.event ? 'Chọn team' : 'Nhập số tiền mỗi bạn'} ở đầu trang để xem số tiền bạn nhận.</div>`;
   let picker = '';
   let step = '';
   if (a != null && b.type === 'fixed') {
@@ -218,7 +232,7 @@ function renderDetail() {
     } else {
       const total = comboTotal();
       const left = a - total;
-      result = `<div><div class="muted">Bạn nhận (${esc(team().name)}, mỗi bạn ${fmt(a)})</div><div class="big">${fmt(total)}</div>
+      result = `<div><div class="muted">Bạn nhận (${whose()}mỗi bạn ${fmt(a)})</div><div class="big">${fmt(total)}</div>
         <div class="muted">${total ? esc(comboLabel()) : 'Chưa chọn voucher nào'}</div>
         ${left >= 1000 ? `<div class="lost">Còn ${fmt(left)} chưa dùng sẽ mất</div>` : left ? `<div class="muted">Mất phần lẻ ${fmt(left)}</div>` : ''}</div>`;
       picker = `<div><div class="muted" style="margin-bottom:6px">Tự chọn mệnh giá (tổng không quá ${fmt(a)})</div>
@@ -235,7 +249,7 @@ function renderDetail() {
     }
   } else if (a != null) {
     const q = quote(a, b);
-    result = `<div><div class="muted">Bạn nhận (${esc(team().name)}, mỗi bạn ${fmt(a)})</div><div class="big">${fmt(q.received)}</div>
+    result = `<div><div class="muted">Bạn nhận (${whose()}mỗi bạn ${fmt(a)})</div><div class="big">${fmt(q.received)}</div>
       ${q.lost ? `<div class="muted">Mất phần lẻ ${fmt(q.lost)}</div>` : ''}</div>`;
     step = `<div class="step-box">Chọn brand này: quay lại sheet BTC gửi, tìm dòng tên bạn và chọn <b>${esc(b.name)}</b> ở cột Brand.</div>`;
   }

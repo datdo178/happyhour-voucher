@@ -10,7 +10,8 @@ Repo công khai nhưng không chứa tên ai: chỉ có tên team, tiền thư�
 - `index.html`: trang tra cứu. Đọc đợt từ link (`?e=Happy+Hour+%2338&t=1_600k_12.4_900k_11`:
   "Team 1" ghi là `1`, 600.000 ghi là `600k`, các team cách nhau bằng dấu chấm),
   đọc `brands.csv`, rồi tính số tiền thực nhận bằng `lib/voucher.js`. Tiêu đề trang là tên đợt nhập ở trang setup.
-  Link kiểu cũ (`t=Team 1|600000|12`) vẫn mở được. Link không có tham số thì trang dùng `events/index.json` (đợt mặc định).
+  Link kiểu cũ (`t=Team 1|600000|12`) vẫn mở được. Repo không lưu đợt nào: mở trang không có link đợt thì
+  người xem tự nhập số tiền mỗi bạn.
 - `setup.html`: trang tạo đợt. Mọi xử lý chạy trong trình duyệt, không gửi đi đâu.
 
 ## Tạo đợt mới
